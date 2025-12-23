@@ -1,0 +1,264 @@
+/**
+ * IoT Dashboard Styles
+ * Modular CSS for the dashboard interface
+ */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+.header h1 {
+    font-size: 2.5em;
+    margin-bottom: 10px;
+}
+
+.header p {
+    font-size: 1.1em;
+    opacity: 0.9;
+}
+
+.filter-section {
+    padding: 30px;
+    background: #f8f9fa;
+    border-bottom: 2px solid #e9ecef;
+}
+
+.filter-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 20px;
+    align-items: end;
+}
+
+.form-group {
+    display: flex;
+    flex-direction: column;
+}
+
+.form-group label {
+    font-weight: 600;
+    margin-bottom: 8px;
+    color: #495057;
+    font-size: 0.95em;
+}
+
+.form-group select,
+.form-group input[type="date"] {
+    padding: 12px 15px;
+    border: 2px solid #dee2e6;
+    border-radius: 8px;
+    font-size: 1em;
+    transition: all 0.3s ease;
+}
+
+.form-group select:focus,
+.form-group input[type="date"]:focus {
+    outline: none;
+    border-color: #667eea;
+    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+}
+
+.btn-filter {
+    padding: 12px 30px;
+    background: #b70d0d; 
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 1em;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, background-color 0.2s;
+}
+
+.btn-filter:hover {
+    background: #900a0a; 
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(183, 13, 13, 0.3);
+}
+
+.btn-filter:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+}
+
+.btn-filter:active {
+    transform: translateY(0);
+}
+
+.chart-section {
+    padding: 30px;
+}
+
+.chart-wrapper {
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 25px;
+    margin-bottom: 30px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    border: 1px solid #e9ecef;
+}
+
+.chart-wrapper:last-child {
+    margin-bottom: 0;
+}
+
+.chart-title {
+    color: #495057;
+    font-size: 1.3em;
+    margin-bottom: 20px;
+    padding-bottom: 15px;
+    border-bottom: 2px solid #e9ecef;
+    font-weight: 600;
+}
+
+.chart-container {
+    position: relative;
+    height: 400px;
+    margin-top: 20px;
+}
+
+.alert {
+    padding: 20px;
+    margin: 30px;
+    border-radius: 8px;
+    font-weight: 500;
+}
+
+.alert-info {
+    background: #d1ecf1;
+    color: #0c5460;
+    border: 2px solid #bee5eb;
+}
+
+.alert-error {
+    background: #f8d7da;
+    color: #721c24;
+    border: 2px solid #f5c6cb;
+}
+
+.device-info {
+    display: flex;
+    align-items: center;
+    gap: 20px; /* Space between icon and text */
+    
+    /* Subtle gradient for a premium look */
+    background: #fff5f5;
+    
+    padding: 20px 25px;
+    border-radius: 12px;
+    margin-bottom: 25px;
+    
+    /* Thicker, bolder accent line */
+    border-left: 6px solid #b70d0d;
+    
+}
+
+.device-icon svg {
+    width: 32px;
+    height: 32px;
+    fill: #b70d0d; /* Matches the brand red */
+    opacity: 0.9;
+}
+
+.device-text {
+    display: flex;
+    flex-direction: column;
+}
+
+.info-label {
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #888;
+    font-weight: 600;
+    margin-bottom: 5px;
+}
+
+.device-name {
+    margin: 0;
+    font-size: 1.5rem; /* Larger text for the actual name */
+    color: #2d3436;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+@media (max-width: 768px) {
+    .header h1 {
+        font-size: 1.8em;
+    }
+    
+    .filter-form {
+        grid-template-columns: 1fr;
+    }
+    
+    .chart-container {
+        height: 300px;
+    }
+    
+    .chart-wrapper {
+        padding: 15px;
+        margin-bottom: 20px;
+    }
+    
+    .chart-title {
+        font-size: 1.1em;
+    }
+}
+
+/* Reset basic margins for a clean look */
+body {
+    margin: 0;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; /* Professional sans-serif font */
+    background-color: #f4f4f4; /* Light grey background for the dashboard body */
+}
+
+.header {
+    background-color: #ffffff; /* White background like the reference */
+    display: flex;             /* Aligns logo and text side-by-side */
+    align-items: center;       /* Vertically centers the content */
+    padding: 15px 40px;        /* Spacing inside the header */
+    border-bottom: 1px solid #e0e0e0; /* Subtle separator line */
+    box-shadow: 0 2px 4px rgba(0,0,0,0.05); /* Slight shadow for depth */
+    gap: 30px;                 /* Space between logo and text */
+}
+
+.header-logo {
+    height: 50px;              /* Adjust height to fit header; width scales automatically */
+    width: auto;
+    display: block;
+}
+
+.header-text {
+    border-left: 2px solid #eee; /* Optional: adds a vertical divider line like professional dashboards */
+    padding-left: 30px;
+}
+
+.header h1 {
+    margin: 0;
+    font-size: 24px;
+    color: #333;               /* Dark grey for readability */
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}
+
+.header p {
+    margin: 5px 0 0 0;         /* Small top margin */
+    font-size: 14px;
+    color: #666;               /* Lighter grey for the subtitle */
+}
+
+/* Responsive: Stack them on mobile screens */
+@media (max-width: 600px) {
+    .header {
+        flex-direction: column;
+        text-align: center;
+        gap: 15px;
+    }
+    
+    .header-text {
+        border-left: none;
+        padding-left: 0;
+    }
+}

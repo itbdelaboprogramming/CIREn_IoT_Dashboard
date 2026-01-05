@@ -1,65 +1,55 @@
 <?php
 /**
  * Database Connection Class
- * Singleton pattern for database connections
  */
 
 class Database {
-    private static $instance = null;
+    // Stores the PDO connection object
     private $connection;
-    
+
     /**
-     * Private constructor to prevent direct instantiation
+     * Constructor - Executes automatically when Database object is instantiated
+     * Example usage: $db = new Database();
      */
-    private function __construct() {
-        $config = require_once __DIR__ . '/../config/database.php';
-        
+    public function __construct() {
+        // Step 1: Load database configuration from config file
+        // Config file returns an array containing host, database name, username, password, and options
+        $config = require __DIR__ . '/../config/database.php';
+
+        // Step 2: Build the DSN (Data Source Name) string
+        // DSN specifies which database to connect to
+        // Format example: "mysql:host=localhost;dbname=ciren_dashboard;charset=utf8mb4"
+        $host = $config['host'];
+        $database = $config['database'];
+        $charset = $config['charset'];
+        $dsn = "mysql:host=" . $host . ";dbname=" . $database . ";charset=" . $charset;
+
+        // Step 3: Extract username and password from config
+        $username = $config['username'];
+        $password = $config['password'];
+        $options = $config['options'];
+
+        // Step 4: Attempt database connection
+        // Try-catch block handles connection errors gracefully
         try {
-            $dsn = sprintf(
-                "mysql:host=%s;dbname=%s;charset=%s",
-                $config['host'],
-                $config['database'],
-                $config['charset']
-            );
-            
-            $this->connection = new PDO(
-                $dsn,
-                $config['username'],
-                $config['password'],
-                $config['options']
-            );
+            // Create new PDO connection object
+            // PDO is PHP's modern database interface
+            $this->connection = new PDO($dsn, $username, $password, $options);
+
         } catch (PDOException $e) {
+            // Log error and terminate with user-friendly message if connection fails
             error_log("Database Connection Error: " . $e->getMessage());
-            throw new Exception("Database connection failed");
+            die("Error: Could not connect to database. Please check configuration.");
         }
     }
-    
+
     /**
-     * Get singleton instance
-     */
-    public static function getInstance() {
-        if (self::$instance === null) {
-            self::$instance = new self();
-        }
-        return self::$instance;
-    }
-    
-    /**
-     * Get PDO connection
+     * Get the PDO connection object
+     * Returns database connection for use by other classes
+     *
+     * @return PDO Database connection object
      */
     public function getConnection() {
         return $this->connection;
-    }
-    
-    /**
-     * Prevent cloning
-     */
-    private function __clone() {}
-    
-    /**
-     * Prevent unserialization
-     */
-    public function __wakeup() {
-        throw new Exception("Cannot unserialize singleton");
     }
 }

@@ -5,25 +5,47 @@
  */
 
 class SensorReading {
+    // Stores the PDO database connection object
     private $db;
-    
+
+    /**
+     * Constructor - Initializes database connection
+     * Executes automatically when creating new SensorReading object
+     */
     public function __construct() {
-        $this->db = Database::getInstance()->getConnection();
+        // Create a new Database object and get its connection
+        $database = new Database();
+        $this->db = $database->getConnection();
     }
     
     /**
      * Get sensor readings for a device within date range
-     * @param int $deviceId
-     * @param string $startDate
-     * @param string $endDate
-     * @param array $sensorTypes
-     * @return array
+     * Retrieves all sensor readings between start and end dates for specified sensor types
+     *
+     * @param int $deviceId The device_id to get readings for
+     * @param string $startDate Start date in format 'YYYY-MM-DD'
+     * @param string $endDate End date in format 'YYYY-MM-DD'
+     * @param array $sensorTypes Array of sensor types to retrieve (default: Temperature, Vibration)
+     * @return array Array of sensor readings, empty array if error or no data
      */
-    public function getReadingsByDateRange($deviceId, $startDate, $endDate, $sensorTypes = ['Temperature', 'Vibration']) {
+    public function getReadingsByDateRange($deviceId, $startDate, $endDate, $sensorTypes = array('Temperature', 'Vibration')) {
         try {
-            $placeholders = implode(',', array_fill(0, count($sensorTypes), '?'));
-            
-            $sql = "SELECT 
+            // Step 1: Build placeholders for sensor types
+            // Instead of using array_fill and implode, use a simple loop
+            // If sensorTypes = ['Temperature', 'Vibration'], placeholders will be '?,?'
+            $placeholders = '';
+            $sensorCount = count($sensorTypes);
+            for ($i = 0; $i < $sensorCount; $i++) {
+                if ($i > 0) {
+                    $placeholders .= ',';  // Add comma separator
+                }
+                $placeholders .= '?';  // Add question mark placeholder
+            }
+
+            // Step 2: Build the SQL query
+            // Uses positional placeholders (?) instead of named placeholders
+            // INNER JOIN connects SensorReading to Measurement table
+            $sql = "SELECT
                         m.timestamp,
                         sr.sensor_type,
                         sr.value
@@ -33,125 +55,213 @@ class SensorReading {
                         AND m.timestamp BETWEEN ? AND ?
                         AND sr.sensor_type IN ($placeholders)
                     ORDER BY m.timestamp ASC, sr.sensor_type";
-            
-            $params = array_merge(
-                [$deviceId, $startDate . ' 00:00:00', $endDate . ' 23:59:59'],
-                $sensorTypes
-            );
-            
+
+            // Step 3: Build parameters array
+            // Parameters must be in same order as placeholders in SQL
+            // First add device_id, start date, end date
+            $params = array();
+            $params[] = $deviceId;
+            $params[] = $startDate . ' 00:00:00';  // Add time to include whole day
+            $params[] = $endDate . ' 23:59:59';    // Add time to include whole day
+
+            // Then add all sensor types
+            foreach ($sensorTypes as $type) {
+                $params[] = $type;
+            }
+
+            // Step 4: Prepare and execute the query
             $stmt = $this->db->prepare($sql);
             $stmt->execute($params);
-            
-            return $stmt->fetchAll();
+
+            // Step 5: Fetch all matching readings
+            $readings = $stmt->fetchAll();
+
+            // Step 6: Return the readings array
+            return $readings;
+
         } catch (PDOException $e) {
+            // If database error occurs, log it and return empty array
             error_log("Error fetching sensor readings: " . $e->getMessage());
-            return [];
+            return array();
         }
     }
     
     /**
      * Process readings for Chart.js format
-     * @param array $readings
-     * @return array|null
+     * Transforms database readings into Chart.js compatible data structure
+     *
+     * @param array $readings Array of readings from database
+     * @return array|null Chart data structure, or null if no readings
      */
     public function processForChart($readings) {
+        // Step 1: Check if readings array is empty
         if (empty($readings)) {
             return null;
         }
-        
-        // Organize data by timestamp
-        $dataByTimestamp = [];
-        
+
+        // ============================================
+        // PART 1: Organize data by timestamp
+        // ============================================
+        // Build array structure: $dataByTimestamp['2024-12-15 10:00:00']['Temperature'] = 25.5
+        $dataByTimestamp = array();
+
         foreach ($readings as $row) {
+            // Extract values from current row
             $timestamp = $row['timestamp'];
             $sensorType = $row['sensor_type'];
-            $value = (float)$row['value'];
-            
+            $value = (float)$row['value'];  // Convert to float number
+
+            // Check if this timestamp already exists in array
             if (!isset($dataByTimestamp[$timestamp])) {
-                $dataByTimestamp[$timestamp] = [];
+                // If not, create empty array for this timestamp
+                $dataByTimestamp[$timestamp] = array();
             }
-            
+
+            // Store the sensor value for this timestamp and sensor type
             $dataByTimestamp[$timestamp][$sensorType] = $value;
         }
-        
-        // Prepare arrays for Chart.js
-        $labels = [];
-        $datasets = [];
-        
-        // Get unique sensor types
-        $sensorTypes = [];
+
+        // ============================================
+        // PART 2: Get list of unique sensor types
+        // ============================================
+        // Instead of using array_keys trick, use explicit loop
+        $sensorTypes = array();
+
         foreach ($readings as $row) {
-            $sensorTypes[$row['sensor_type']] = true;
-        }
-        $sensorTypes = array_keys($sensorTypes);
-        
-        // Initialize dataset arrays
-        foreach ($sensorTypes as $type) {
-            $datasets[$type] = [];
-        }
-        
-        // Fill data arrays
-        foreach ($dataByTimestamp as $timestamp => $sensors) {
-            $labels[] = date('Y-m-d H:i', strtotime($timestamp));
-            
-            foreach ($sensorTypes as $type) {
-                $datasets[$type][] = $sensors[$type] ?? null;
+            $sensorType = $row['sensor_type'];
+
+            // Check if this sensor type already exists in list
+            $alreadyExists = false;
+            foreach ($sensorTypes as $existingType) {
+                if ($existingType === $sensorType) {
+                    $alreadyExists = true;
+                    break;
+                }
+            }
+
+            // If not exists, add it to the list
+            if (!$alreadyExists) {
+                $sensorTypes[] = $sensorType;
             }
         }
-        
-        // Format for Chart.js
-        $chartDatasets = [];
-        $colorMap = [
-            'Temperature' => ['border' => 'rgb(255, 99, 132)', 'bg' => 'rgba(255, 99, 132, 0.1)', 'axis' => 'y'],
-            'Vibration' => ['border' => 'rgb(54, 162, 235)', 'bg' => 'rgba(54, 162, 235, 0.1)', 'axis' => 'y1'],
-            'Pressure' => ['border' => 'rgb(75, 192, 192)', 'bg' => 'rgba(75, 192, 192, 0.1)', 'axis' => 'y'],
-            'Humidity' => ['border' => 'rgb(255, 206, 86)', 'bg' => 'rgba(255, 206, 86, 0.1)', 'axis' => 'y1']
-        ];
-        
+
+        // ============================================
+        // PART 3: Initialize arrays for Chart.js
+        // ============================================
+        $labels = array();          // Will store timestamps for X-axis
+        $datasets = array();        // Will store values for each sensor type
+
+        // Create empty array for each sensor type
         foreach ($sensorTypes as $type) {
-            $colors = $colorMap[$type] ?? ['border' => 'rgb(153, 102, 255)', 'bg' => 'rgba(153, 102, 255, 0.1)', 'axis' => 'y'];
-            
-            $chartDatasets[] = [
+            $datasets[$type] = array();
+        }
+
+        // ============================================
+        // PART 4: Fill arrays with data
+        // ============================================
+        foreach ($dataByTimestamp as $timestamp => $sensors) {
+            // Add formatted timestamp to labels array (for X-axis)
+            $formattedTime = date('Y-m-d H:i', strtotime($timestamp));
+            $labels[] = $formattedTime;
+
+            // For each sensor type, add value to its dataset
+            foreach ($sensorTypes as $type) {
+                // Check if this sensor type has value for this timestamp
+                if (isset($sensors[$type])) {
+                    $value = $sensors[$type];
+                } else {
+                    $value = null;  // No data for this timestamp
+                }
+                $datasets[$type][] = $value;
+            }
+        }
+
+        // ============================================
+        // PART 5: Apply colors and formatting for Chart.js
+        // ============================================
+        // Define color scheme for each sensor type
+        $colorMap = array(
+            'Temperature' => array('border' => 'rgb(255, 99, 132)', 'bg' => 'rgba(255, 99, 132, 0.1)', 'axis' => 'y'),
+            'Vibration' => array('border' => 'rgb(54, 162, 235)', 'bg' => 'rgba(54, 162, 235, 0.1)', 'axis' => 'y1'),
+            'Pressure' => array('border' => 'rgb(75, 192, 192)', 'bg' => 'rgba(75, 192, 192, 0.1)', 'axis' => 'y'),
+            'Humidity' => array('border' => 'rgb(255, 206, 86)', 'bg' => 'rgba(255, 206, 86, 0.1)', 'axis' => 'y1')
+        );
+
+        // Build final datasets array for Chart.js
+        $chartDatasets = array();
+
+        foreach ($sensorTypes as $type) {
+            // Get colors for this sensor type, or use default purple if not defined
+            if (isset($colorMap[$type])) {
+                $colors = $colorMap[$type];
+            } else {
+                $colors = array('border' => 'rgb(153, 102, 255)', 'bg' => 'rgba(153, 102, 255, 0.1)', 'axis' => 'y');
+            }
+
+            // Create dataset object for this sensor type
+            $dataset = array(
                 'label' => $this->getSensorLabel($type),
                 'data' => $datasets[$type],
                 'borderColor' => $colors['border'],
                 'backgroundColor' => $colors['bg'],
                 'yAxisID' => $colors['axis'],
                 'tension' => 0.1
-            ];
+            );
+
+            // Add to final datasets array
+            $chartDatasets[] = $dataset;
         }
-        
-        return [
+
+        // ============================================
+        // PART 6: Return final Chart.js structure
+        // ============================================
+        $chartData = array(
             'labels' => $labels,
             'datasets' => $chartDatasets
-        ];
+        );
+
+        return $chartData;
     }
     
     /**
      * Get formatted sensor label with unit
-     * @param string $sensorType
-     * @return string
+     * Adds measurement unit to sensor type name for chart labels
+     *
+     * @param string $sensorType The sensor type (e.g., 'Temperature')
+     * @return string Formatted label with unit (e.g., 'Temperature (°C)')
      */
     private function getSensorLabel($sensorType) {
-        $labels = [
+        // Define labels with units for each sensor type
+        $labels = array(
             'Temperature' => 'Temperature (°C)',
             'Vibration' => 'Vibration (mm/s)',
             'Pressure' => 'Pressure (bar)',
             'Humidity' => 'Humidity (%)'
-        ];
-        
-        return $labels[$sensorType] ?? $sensorType;
+        );
+
+        // Check if label exists for this sensor type
+        if (isset($labels[$sensorType])) {
+            return $labels[$sensorType];
+        } else {
+            // If no label defined, return sensor type as-is
+            return $sensorType;
+        }
     }
     
     /**
      * Get latest reading for a sensor type
-     * @param int $deviceId
-     * @param string $sensorType
-     * @return array|null
+     * Retrieves the most recent sensor reading for specified device and sensor type
+     *
+     * @param int $deviceId The device_id to get reading for
+     * @param string $sensorType The sensor type (e.g., 'Temperature')
+     * @return array|null Latest reading data, or null if not found/error
      */
     public function getLatestReading($deviceId, $sensorType) {
         try {
-            $sql = "SELECT 
+            // Step 1: Write SQL query to get latest reading
+            // ORDER BY timestamp DESC sorts newest first
+            // LIMIT 1 returns only the first (newest) row
+            $sql = "SELECT
                         m.timestamp,
                         sr.sensor_type,
                         sr.value
@@ -161,15 +271,25 @@ class SensorReading {
                         AND sr.sensor_type = :sensor_type
                     ORDER BY m.timestamp DESC
                     LIMIT 1";
-            
+
+            // Step 2: Prepare the statement
             $stmt = $this->db->prepare($sql);
-            $stmt->execute([
+
+            // Step 3: Execute with parameters
+            $parameters = array(
                 ':device_id' => $deviceId,
                 ':sensor_type' => $sensorType
-            ]);
-            
-            return $stmt->fetch();
+            );
+            $stmt->execute($parameters);
+
+            // Step 4: Fetch the latest reading
+            $reading = $stmt->fetch();
+
+            // Step 5: Return the reading
+            return $reading;
+
         } catch (PDOException $e) {
+            // If database error occurs, log it and return null
             error_log("Error fetching latest reading: " . $e->getMessage());
             return null;
         }
@@ -177,15 +297,23 @@ class SensorReading {
     
     /**
      * Get aggregated statistics for sensor readings
-     * @param int $deviceId
-     * @param string $sensorType
-     * @param string $startDate
-     * @param string $endDate
-     * @return array|null
+     * Calculates average, min, max, count, and standard deviation for a date range
+     *
+     * @param int $deviceId The device_id to get statistics for
+     * @param string $sensorType The sensor type (e.g., 'Temperature')
+     * @param string $startDate Start date in format 'YYYY-MM-DD'
+     * @param string $endDate End date in format 'YYYY-MM-DD'
+     * @return array|null Statistics data, or null if error
      */
     public function getReadingStatistics($deviceId, $sensorType, $startDate, $endDate) {
         try {
-            $sql = "SELECT 
+            // Step 1: Write SQL query with aggregation functions
+            // COUNT counts total readings
+            // AVG calculates average value
+            // MIN finds minimum value
+            // MAX finds maximum value
+            // STDDEV calculates standard deviation
+            $sql = "SELECT
                         sr.sensor_type,
                         COUNT(sr.reading_id) as reading_count,
                         AVG(sr.value) as avg_value,
@@ -198,17 +326,29 @@ class SensorReading {
                         AND sr.sensor_type = :sensor_type
                         AND m.timestamp BETWEEN :start_date AND :end_date
                     GROUP BY sr.sensor_type";
-            
+
+            // Step 2: Prepare the statement
             $stmt = $this->db->prepare($sql);
-            $stmt->execute([
+
+            // Step 3: Build parameters with full datetime
+            $parameters = array(
                 ':device_id' => $deviceId,
                 ':sensor_type' => $sensorType,
                 ':start_date' => $startDate . ' 00:00:00',
                 ':end_date' => $endDate . ' 23:59:59'
-            ]);
-            
-            return $stmt->fetch();
+            );
+
+            // Step 4: Execute the query
+            $stmt->execute($parameters);
+
+            // Step 5: Fetch the statistics
+            $stats = $stmt->fetch();
+
+            // Step 6: Return the statistics
+            return $stats;
+
         } catch (PDOException $e) {
+            // If database error occurs, log it and return null
             error_log("Error fetching reading statistics: " . $e->getMessage());
             return null;
         }
@@ -216,25 +356,40 @@ class SensorReading {
     
     /**
      * Create a new sensor reading
-     * @param int $measurementId
-     * @param string $sensorType
-     * @param float $value
-     * @return int|false Reading ID or false on failure
+     * Inserts a new sensor reading record into database
+     *
+     * @param int $measurementId The measurement_id this reading belongs to
+     * @param string $sensorType The sensor type (e.g., 'Temperature')
+     * @param float $value The sensor value
+     * @return int|false Returns new reading_id if successful, false if failed
      */
     public function createReading($measurementId, $sensorType, $value) {
         try {
-            $sql = "INSERT INTO SensorReading (measurement_id, sensor_type, value) 
+            // Step 1: Write INSERT SQL with placeholders
+            $sql = "INSERT INTO SensorReading (measurement_id, sensor_type, value)
                     VALUES (:measurement_id, :sensor_type, :value)";
-            
+
+            // Step 2: Prepare the statement
             $stmt = $this->db->prepare($sql);
-            $stmt->execute([
+
+            // Step 3: Build parameters array
+            $parameters = array(
                 ':measurement_id' => $measurementId,
                 ':sensor_type' => $sensorType,
                 ':value' => $value
-            ]);
-            
-            return $this->db->lastInsertId();
+            );
+
+            // Step 4: Execute the INSERT
+            $stmt->execute($parameters);
+
+            // Step 5: Get the auto-generated reading_id
+            $newReadingId = $this->db->lastInsertId();
+
+            // Step 6: Return the new reading ID
+            return $newReadingId;
+
         } catch (PDOException $e) {
+            // If database error occurs, log it and return false
             error_log("Error creating sensor reading: " . $e->getMessage());
             return false;
         }

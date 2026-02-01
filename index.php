@@ -79,6 +79,11 @@ switch ($action) {
         $controller->getSensorData();
         break;
 
+    case 'send-command':
+        // AJAX endpoint - sends command to ESP32 via Flask API
+        $controller->sendCommand();
+        break;
+
     default:
         // If action is not recognized, show 404 error
         header("HTTP/1.0 404 Not Found");

@@ -1,5 +1,28 @@
 <?php require_once __DIR__ . '/layouts/header.php'; ?>
 
+<!-- ESP32 Control Section -->
+<div class="control-section">
+    <div class="control-header">
+        <h3>ESP32 Device Control</h3>
+        <p>Send commands to the microcontroller</p>
+    </div>
+    <div class="control-buttons">
+        <button type="button" class="btn-control btn-reset" onclick="sendCommand('reset')" id="btn-reset">
+            <span class="btn-icon">&#x21BB;</span>
+            Reset
+        </button>
+        <button type="button" class="btn-control btn-on" onclick="sendCommand('on')" id="btn-on">
+            <span class="btn-icon">&#x2714;</span>
+            Turn On
+        </button>
+        <button type="button" class="btn-control btn-off" onclick="sendCommand('off')" id="btn-off">
+            <span class="btn-icon">&#x2716;</span>
+            Turn Off
+        </button>
+    </div>
+    <div id="command-notification" class="notification" style="display: none;"></div>
+</div>
+
 <!-- Filter Section -->
 <div class="filter-section">
     <form method="POST" class="filter-form">
@@ -242,6 +265,87 @@
                 }
             });
         }
+    }
+
+    /**
+     * Send command to ESP32 microcontroller
+     * Makes AJAX POST request to PHP backend which proxies to Flask API
+     */
+    function sendCommand(command) {
+        // Get button element and notification element
+        const btnId = 'btn-' + command;
+        const btn = document.getElementById(btnId);
+        const notification = document.getElementById('command-notification');
+
+        // Disable all buttons during request
+        const allButtons = document.querySelectorAll('.btn-control');
+        allButtons.forEach(b => {
+            b.disabled = true;
+            b.classList.add('btn-loading');
+        });
+
+        // Show loading state on clicked button
+        const originalText = btn.innerHTML;
+        btn.innerHTML = '<span class="btn-icon">&#x23F3;</span> Sending...';
+
+        // Prepare form data
+        const formData = new FormData();
+        formData.append('command', command);
+
+        // Send AJAX request to PHP backend
+        fetch('index.php?action=send-command', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            // Re-enable all buttons
+            allButtons.forEach(b => {
+                b.disabled = false;
+                b.classList.remove('btn-loading');
+            });
+
+            // Restore original button text
+            btn.innerHTML = originalText;
+
+            // Display notification based on response
+            if (data.status === 'success') {
+                showNotification('Command "' + command + '" sent successfully!', 'success');
+            } else {
+                showNotification('Error: ' + data.message, 'error');
+            }
+        })
+        .catch(error => {
+            // Re-enable all buttons
+            allButtons.forEach(b => {
+                b.disabled = false;
+                b.classList.remove('btn-loading');
+            });
+
+            // Restore original button text
+            btn.innerHTML = originalText;
+
+            // Show error notification
+            showNotification('Network error. Unable to send command.', 'error');
+            console.error('Command send error:', error);
+        });
+    }
+
+    /**
+     * Display notification message to user
+     */
+    function showNotification(message, type) {
+        const notification = document.getElementById('command-notification');
+
+        // Set message and styling
+        notification.textContent = message;
+        notification.className = 'notification notification-' + type;
+        notification.style.display = 'block';
+
+        // Auto-hide after 5 seconds
+        setTimeout(function() {
+            notification.style.display = 'none';
+        }, 5000);
     }
 </script>
 

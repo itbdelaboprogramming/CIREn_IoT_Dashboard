@@ -21,52 +21,69 @@ class SensorReading {
     /**
      * Get sensor readings for a device within date range
      * Retrieves all sensor readings between start and end dates for specified sensor types
+     * Multi-device support: Pass null to get all sensor types dynamically
      *
      * @param int $deviceId The device_id to get readings for
      * @param string $startDate Start date in format 'YYYY-MM-DD'
      * @param string $endDate End date in format 'YYYY-MM-DD'
-     * @param array $sensorTypes Array of sensor types to retrieve (default: Temperature, Vibration)
+     * @param array|null $sensorTypes Array of sensor types to retrieve, or null for all types
      * @return array Array of sensor readings, empty array if error or no data
      */
-    public function getReadingsByDateRange($deviceId, $startDate, $endDate, $sensorTypes = array('Temperature', 'Vibration')) {
+    public function getReadingsByDateRange($deviceId, $startDate, $endDate, $sensorTypes = null) {
         try {
-            // Step 1: Build placeholders for sensor types
-            // Instead of using array_fill and implode, use a simple loop
-            // If sensorTypes = ['Temperature', 'Vibration'], placeholders will be '?,?'
-            $placeholders = '';
-            $sensorCount = count($sensorTypes);
-            for ($i = 0; $i < $sensorCount; $i++) {
-                if ($i > 0) {
-                    $placeholders .= ',';  // Add comma separator
+            // Multi-device support: If $sensorTypes is null, get all sensor types dynamically
+            if ($sensorTypes === null || empty($sensorTypes)) {
+                // Build query without sensor type filter to get ALL sensor types
+                $sql = "SELECT
+                            m.timestamp,
+                            sr.sensor_type,
+                            sr.value
+                        FROM sensorreading sr
+                        INNER JOIN measurement m ON sr.measurement_id = m.measurement_id
+                        WHERE m.device_id = ?
+                            AND m.timestamp BETWEEN ? AND ?
+                        ORDER BY m.timestamp ASC, sr.sensor_type";
+
+                // Build parameters array (no sensor types)
+                $params = array();
+                $params[] = $deviceId;
+                $params[] = $startDate . ' 00:00:00';
+                $params[] = $endDate . ' 23:59:59';
+
+            } else {
+                // Original behavior: Filter by specific sensor types
+                // Step 1: Build placeholders for sensor types
+                $placeholders = '';
+                $sensorCount = count($sensorTypes);
+                for ($i = 0; $i < $sensorCount; $i++) {
+                    if ($i > 0) {
+                        $placeholders .= ',';
+                    }
+                    $placeholders .= '?';
                 }
-                $placeholders .= '?';  // Add question mark placeholder
-            }
 
-            // Step 2: Build the SQL query
-            // Uses positional placeholders (?) instead of named placeholders
-            // INNER JOIN connects SensorReading to Measurement table
-            $sql = "SELECT
-                        m.timestamp,
-                        sr.sensor_type,
-                        sr.value
-                    FROM SensorReading sr
-                    INNER JOIN Measurement m ON sr.measurement_id = m.measurement_id
-                    WHERE m.device_id = ?
-                        AND m.timestamp BETWEEN ? AND ?
-                        AND sr.sensor_type IN ($placeholders)
-                    ORDER BY m.timestamp ASC, sr.sensor_type";
+                // Step 2: Build SQL query with sensor type filter
+                $sql = "SELECT
+                            m.timestamp,
+                            sr.sensor_type,
+                            sr.value
+                        FROM sensorreading sr
+                        INNER JOIN measurement m ON sr.measurement_id = m.measurement_id
+                        WHERE m.device_id = ?
+                            AND m.timestamp BETWEEN ? AND ?
+                            AND sr.sensor_type IN ($placeholders)
+                        ORDER BY m.timestamp ASC, sr.sensor_type";
 
-            // Step 3: Build parameters array
-            // Parameters must be in same order as placeholders in SQL
-            // First add device_id, start date, end date
-            $params = array();
-            $params[] = $deviceId;
-            $params[] = $startDate . ' 00:00:00';  // Add time to include whole day
-            $params[] = $endDate . ' 23:59:59';    // Add time to include whole day
+                // Step 3: Build parameters array
+                $params = array();
+                $params[] = $deviceId;
+                $params[] = $startDate . ' 00:00:00';
+                $params[] = $endDate . ' 23:59:59';
 
-            // Then add all sensor types
-            foreach ($sensorTypes as $type) {
-                $params[] = $type;
+                // Add all sensor types
+                foreach ($sensorTypes as $type) {
+                    $params[] = $type;
+                }
             }
 
             // Step 4: Prepare and execute the query
@@ -180,22 +197,48 @@ class SensorReading {
         // PART 5: Apply colors and formatting for Chart.js
         // ============================================
         // Define color scheme for each sensor type
+        // Multi-device support: Additional sensor types with distinct colors
         $colorMap = array(
             'Temperature' => array('border' => 'rgb(255, 99, 132)', 'bg' => 'rgba(255, 99, 132, 0.1)', 'axis' => 'y'),
             'Vibration' => array('border' => 'rgb(54, 162, 235)', 'bg' => 'rgba(54, 162, 235, 0.1)', 'axis' => 'y1'),
             'Pressure' => array('border' => 'rgb(75, 192, 192)', 'bg' => 'rgba(75, 192, 192, 0.1)', 'axis' => 'y'),
-            'Humidity' => array('border' => 'rgb(255, 206, 86)', 'bg' => 'rgba(255, 206, 86, 0.1)', 'axis' => 'y1')
+            'Humidity' => array('border' => 'rgb(255, 206, 86)', 'bg' => 'rgba(255, 206, 86, 0.1)', 'axis' => 'y1'),
+            'RPM' => array('border' => 'rgb(153, 102, 255)', 'bg' => 'rgba(153, 102, 255, 0.1)', 'axis' => 'y'),
+            'Current' => array('border' => 'rgb(255, 159, 64)', 'bg' => 'rgba(255, 159, 64, 0.1)', 'axis' => 'y1'),
+            'Voltage' => array('border' => 'rgb(201, 203, 207)', 'bg' => 'rgba(201, 203, 207, 0.1)', 'axis' => 'y'),
+            'Power' => array('border' => 'rgb(83, 102, 255)', 'bg' => 'rgba(83, 102, 255, 0.1)', 'axis' => 'y1')
         );
 
         // Build final datasets array for Chart.js
         $chartDatasets = array();
+        $colorIndex = 0;
+        $defaultColors = array(
+            'rgb(255, 99, 132)', 'rgb(54, 162, 235)', 'rgb(75, 192, 192)',
+            'rgb(255, 206, 86)', 'rgb(153, 102, 255)', 'rgb(255, 159, 64)',
+            'rgb(201, 203, 207)', 'rgb(83, 102, 255)'
+        );
 
         foreach ($sensorTypes as $type) {
-            // Get colors for this sensor type, or use default purple if not defined
+            // Get colors for this sensor type
             if (isset($colorMap[$type])) {
                 $colors = $colorMap[$type];
             } else {
-                $colors = array('border' => 'rgb(153, 102, 255)', 'bg' => 'rgba(153, 102, 255, 0.1)', 'axis' => 'y');
+                // Multi-device support: Generate color for unknown sensor types
+                // Use hash-based color selection for consistency
+                $hash = crc32($type);
+                $colorIdx = abs($hash) % count($defaultColors);
+                $borderColor = $defaultColors[$colorIdx];
+
+                // Create transparent background from border color
+                $bgColor = str_replace('rgb', 'rgba', $borderColor);
+                $bgColor = str_replace(')', ', 0.1)', $bgColor);
+
+                $colors = array(
+                    'border' => $borderColor,
+                    'bg' => $bgColor,
+                    'axis' => ($colorIndex % 2 === 0) ? 'y' : 'y1'
+                );
+                $colorIndex++;
             }
 
             // Create dataset object for this sensor type
@@ -265,8 +308,8 @@ class SensorReading {
                         m.timestamp,
                         sr.sensor_type,
                         sr.value
-                    FROM SensorReading sr
-                    INNER JOIN Measurement m ON sr.measurement_id = m.measurement_id
+                    FROM sensorreading sr
+                    INNER JOIN measurement m ON sr.measurement_id = m.measurement_id
                     WHERE m.device_id = :device_id
                         AND sr.sensor_type = :sensor_type
                     ORDER BY m.timestamp DESC
@@ -320,8 +363,8 @@ class SensorReading {
                         MIN(sr.value) as min_value,
                         MAX(sr.value) as max_value,
                         STDDEV(sr.value) as std_deviation
-                    FROM SensorReading sr
-                    INNER JOIN Measurement m ON sr.measurement_id = m.measurement_id
+                    FROM sensorreading sr
+                    INNER JOIN measurement m ON sr.measurement_id = m.measurement_id
                     WHERE m.device_id = :device_id
                         AND sr.sensor_type = :sensor_type
                         AND m.timestamp BETWEEN :start_date AND :end_date
@@ -366,7 +409,7 @@ class SensorReading {
     public function createReading($measurementId, $sensorType, $value) {
         try {
             // Step 1: Write INSERT SQL with placeholders
-            $sql = "INSERT INTO SensorReading (measurement_id, sensor_type, value)
+            $sql = "INSERT INTO sensorreading (measurement_id, sensor_type, value)
                     VALUES (:measurement_id, :sensor_type, :value)";
 
             // Step 2: Prepare the statement
@@ -392,6 +435,48 @@ class SensorReading {
             // If database error occurs, log it and return false
             error_log("Error creating sensor reading: " . $e->getMessage());
             return false;
+        }
+    }
+
+    /**
+     * Get available sensor types for a device
+     * Multi-device support: Discover all sensor types recorded for a device
+     *
+     * @param int $deviceId The device_id to get sensor types for
+     * @return array Array of sensor type names, empty array if error
+     */
+    public function getAvailableSensorTypes($deviceId) {
+        try {
+            // Step 1: Write SQL query to get distinct sensor types
+            $sql = "SELECT DISTINCT sr.sensor_type
+                    FROM sensorreading sr
+                    INNER JOIN measurement m ON sr.measurement_id = m.measurement_id
+                    WHERE m.device_id = :device_id
+                    ORDER BY sr.sensor_type ASC";
+
+            // Step 2: Prepare the statement
+            $stmt = $this->db->prepare($sql);
+
+            // Step 3: Execute with device_id parameter
+            $parameters = array(':device_id' => $deviceId);
+            $stmt->execute($parameters);
+
+            // Step 4: Fetch all sensor types
+            $rows = $stmt->fetchAll();
+
+            // Step 5: Extract sensor type names into simple array
+            $sensorTypes = array();
+            foreach ($rows as $row) {
+                $sensorTypes[] = $row['sensor_type'];
+            }
+
+            // Step 6: Return the array
+            return $sensorTypes;
+
+        } catch (PDOException $e) {
+            // If database error occurs, log it and return empty array
+            error_log("Error fetching available sensor types: " . $e->getMessage());
+            return array();
         }
     }
 }

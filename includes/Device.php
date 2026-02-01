@@ -21,6 +21,7 @@ class Device {
     /**
      * Get all devices from database
      * Returns an array of all devices, sorted alphabetically by name
+     * Includes MAC address and last_seen timestamp for multi-device support
      *
      * @return array Array of devices, each device is an associative array
      *               Returns empty array if error occurs
@@ -30,8 +31,10 @@ class Device {
         try {
             // Step 1: Write SQL query to select all devices
             // ORDER BY sorts results alphabetically by device_name
-            $sql = "SELECT device_id, device_name, device_type
-                    FROM Device
+            // Include new multi-device columns
+            $sql = "SELECT device_id, device_name, device_type, device_mac,
+                           is_gateway, last_seen
+                    FROM device
                     ORDER BY device_name ASC";
 
             // Step 2: Execute the query
@@ -64,7 +67,7 @@ class Device {
             // Step 1: Write SQL query with placeholder
             // :device_id is a named placeholder (prevents SQL injection)
             $sql = "SELECT device_id, device_name, device_type
-                    FROM Device
+                    FROM device
                     WHERE device_id = :device_id";
 
             // Step 2: Prepare the SQL statement
@@ -102,7 +105,7 @@ class Device {
     public function createDevice($name, $type) {
         try {
             // Step 1: Write INSERT SQL with placeholders
-            $sql = "INSERT INTO Device (device_name, device_type)
+            $sql = "INSERT INTO device (device_name, device_type)
                     VALUES (:name, :type)";
 
             // Step 2: Prepare the statement
@@ -144,7 +147,7 @@ class Device {
     public function updateDevice($deviceId, $name, $type) {
         try {
             // Step 1: Write UPDATE SQL with placeholders
-            $sql = "UPDATE Device
+            $sql = "UPDATE device
                     SET device_name = :name, device_type = :type
                     WHERE device_id = :device_id";
 
@@ -182,7 +185,7 @@ class Device {
     public function deleteDevice($deviceId) {
         try {
             // Step 1: Write DELETE SQL with placeholder
-            $sql = "DELETE FROM Device WHERE device_id = :device_id";
+            $sql = "DELETE FROM device WHERE device_id = :device_id";
 
             // Step 2: Prepare the statement
             $stmt = $this->db->prepare($sql);
@@ -220,7 +223,7 @@ class Device {
                         MIN(m.timestamp) as first_reading,
                         MAX(m.timestamp) as last_reading,
                         COUNT(DISTINCT sr.reading_id) as total_readings
-                    FROM Device d
+                    FROM device d
                     LEFT JOIN Measurement m ON d.device_id = m.device_id
                     LEFT JOIN SensorReading sr ON m.measurement_id = sr.measurement_id
                     WHERE d.device_id = :device_id
@@ -242,6 +245,142 @@ class Device {
         } catch (PDOException $e) {
             // If database error occurs, log it and return null
             error_log("Error fetching device stats: " . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Get device by MAC address
+     * Multi-device support: Look up device using MAC address instead of device_id
+     *
+     * @param string $mac MAC address (format: "AA:BB:CC:DD:EE:FF")
+     * @return array|null Associative array with device data, or null if not found/error
+     */
+    public function getDeviceByMac($mac) {
+        try {
+            // Step 1: Write SQL query with MAC address lookup
+            $sql = "SELECT device_id, device_name, device_type, device_mac,
+                           is_gateway, last_seen
+                    FROM device
+                    WHERE device_mac = :mac";
+
+            // Step 2: Prepare the statement
+            $stmt = $this->db->prepare($sql);
+
+            // Step 3: Execute with MAC parameter
+            $parameters = array(':mac' => $mac);
+            $stmt->execute($parameters);
+
+            // Step 4: Fetch single row result
+            $device = $stmt->fetch();
+
+            // Step 5: Return the device data
+            return $device;
+
+        } catch (PDOException $e) {
+            // If database error occurs, log it and return null
+            error_log("Error fetching device by MAC: " . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Get all active devices
+     * Returns devices that have been seen recently (within specified time window)
+     * Useful for filtering out offline/disconnected devices
+     *
+     * @param int $minutesThreshold Number of minutes to consider device active (default: 5)
+     * @return array Array of active devices, empty array if error
+     */
+    public function getAllActiveDevices($minutesThreshold = 5) {
+        try {
+            // Step 1: Write SQL query with time-based filter
+            // DATE_SUB calculates the cutoff time
+            // Only return devices seen within the threshold
+            $sql = "SELECT device_id, device_name, device_type, device_mac,
+                           is_gateway, last_seen
+                    FROM device
+                    WHERE last_seen >= DATE_SUB(NOW(), INTERVAL :minutes MINUTE)
+                    ORDER BY last_seen DESC";
+
+            // Step 2: Prepare the statement
+            $stmt = $this->db->prepare($sql);
+
+            // Step 3: Execute with threshold parameter
+            $parameters = array(':minutes' => $minutesThreshold);
+            $stmt->execute($parameters);
+
+            // Step 4: Fetch all active devices
+            $devices = $stmt->fetchAll();
+
+            // Step 5: Return the array
+            return $devices;
+
+        } catch (PDOException $e) {
+            // If database error occurs, log it and return empty array
+            error_log("Error fetching active devices: " . $e->getMessage());
+            return array();
+        }
+    }
+
+    /**
+     * Get all peer devices (non-gateway devices)
+     * Returns only devices that are NOT gateways
+     *
+     * @return array Array of peer devices, empty array if error
+     */
+    public function getAllPeerDevices() {
+        try {
+            // Step 1: Write SQL query filtering out gateway devices
+            $sql = "SELECT device_id, device_name, device_type, device_mac,
+                           is_gateway, last_seen
+                    FROM device
+                    WHERE is_gateway = 0 OR is_gateway IS NULL
+                    ORDER BY device_name ASC";
+
+            // Step 2: Execute the query
+            $stmt = $this->db->query($sql);
+
+            // Step 3: Fetch all peer devices
+            $devices = $stmt->fetchAll();
+
+            // Step 4: Return the array
+            return $devices;
+
+        } catch (PDOException $e) {
+            // If database error occurs, log it and return empty array
+            error_log("Error fetching peer devices: " . $e->getMessage());
+            return array();
+        }
+    }
+
+    /**
+     * Get the gateway device
+     * Returns the device marked as gateway (should be only one)
+     *
+     * @return array|null Gateway device data, or null if not found/error
+     */
+    public function getGatewayDevice() {
+        try {
+            // Step 1: Write SQL query to find gateway
+            $sql = "SELECT device_id, device_name, device_type, device_mac,
+                           is_gateway, last_seen
+                    FROM device
+                    WHERE is_gateway = 1
+                    LIMIT 1";
+
+            // Step 2: Execute the query
+            $stmt = $this->db->query($sql);
+
+            // Step 3: Fetch gateway device
+            $device = $stmt->fetch();
+
+            // Step 4: Return the device data
+            return $device;
+
+        } catch (PDOException $e) {
+            // If database error occurs, log it and return null
+            error_log("Error fetching gateway device: " . $e->getMessage());
             return null;
         }
     }

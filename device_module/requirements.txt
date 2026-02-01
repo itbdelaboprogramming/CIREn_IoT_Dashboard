@@ -1,0 +1,17 @@
+# Python Dependencies for CIREn Dashboard
+# Install with: pip install -r requirements.txt
+
+# Serial communication with ESP32
+pyserial==3.5
+
+# MySQL database connectivity
+pymysql==1.1.0
+
+# Flask web framework for REST API
+Flask==3.0.0
+
+# Flask CORS support for cross-origin requests
+Flask-CORS==4.0.0
+
+# Werkzeug (Flask dependency, specified for compatibility)
+Werkzeug==3.0.1

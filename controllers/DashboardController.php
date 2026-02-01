@@ -139,12 +139,13 @@ class DashboardController {
         // ============================================
         // PART 5: Get sensor readings from database
         // ============================================
-        $sensorTypes = array('Temperature', 'Vibration');
+        // Multi-device support: Get all sensor types dynamically instead of hardcoding
+        // Pass null to retrieve all available sensor types for this device
         $readings = $this->sensorReadingModel->getReadingsByDateRange(
             $deviceId,
             $startDate,
             $endDate,
-            $sensorTypes
+            null  // null = get all sensor types dynamically
         );
 
         // Check if any readings were found
@@ -268,12 +269,12 @@ class DashboardController {
         }
 
         // Step 4: Get sensor readings from database
-        $sensorTypes = array('Temperature', 'Vibration');
+        // Multi-device support: Get all sensor types dynamically
         $readings = $this->sensorReadingModel->getReadingsByDateRange(
             $deviceId,
             $startDate,
             $endDate,
-            $sensorTypes
+            null  // null = get all sensor types dynamically
         );
 
         // Step 5: Check if readings were found
@@ -288,5 +289,111 @@ class DashboardController {
 
         // Step 7: Return chart data as JSON
         echo json_encode($chartData);
+    }
+
+    /**
+     * Send command to ESP32 microcontroller (AJAX endpoint)
+     * Proxies command to Python Flask API running on localhost:5000
+     * Called via AJAX from JavaScript
+     */
+    public function sendCommand() {
+        // Step 1: Set response header to JSON
+        header('Content-Type: application/json');
+
+        // Step 2: Validate request method is POST
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            $error = array(
+                'status' => 'error',
+                'message' => 'Method not allowed. Use POST request.'
+            );
+            echo json_encode($error);
+            return;
+        }
+
+        // Step 3: Get command and device_id from POST data
+        if (isset($_POST['command'])) {
+            $command = htmlspecialchars(trim($_POST['command']), ENT_QUOTES, 'UTF-8');
+        } else {
+            $command = '';
+        }
+
+        // Multi-device support: Get optional device_id for targeted commands
+        if (isset($_POST['device_id']) && is_numeric($_POST['device_id'])) {
+            $deviceId = (int)$_POST['device_id'];
+        } else {
+            $deviceId = null;  // null = broadcast to all devices
+        }
+
+        // Step 4: Validate command is not empty
+        if (empty($command)) {
+            $error = array(
+                'status' => 'error',
+                'message' => 'Command parameter is required'
+            );
+            echo json_encode($error);
+            return;
+        }
+
+        // Step 5: Validate command against whitelist
+        $allowedCommands = array('on', 'off', 'reset');
+        if (!in_array($command, $allowedCommands)) {
+            $error = array(
+                'status' => 'error',
+                'message' => 'Invalid command. Allowed: on, off, reset'
+            );
+            echo json_encode($error);
+            return;
+        }
+
+        // Step 6: Prepare Flask API request
+        // Multi-device support: Include device_id if specified
+        $flaskApiUrl = 'http://127.0.0.1:5000/api/command';
+        $requestData = array('command' => $command);
+        if ($deviceId !== null) {
+            $requestData['device_id'] = $deviceId;
+        }
+        $postData = json_encode($requestData);
+
+        // Step 7: Configure HTTP context for POST request
+        $options = array(
+            'http' => array(
+                'header' => "Content-Type: application/json\r\n",
+                'method' => 'POST',
+                'content' => $postData,
+                'timeout' => 5,  // 5 second timeout
+                'ignore_errors' => true  // Get response even on error
+            )
+        );
+
+        $context = stream_context_create($options);
+
+        // Step 8: Send request to Flask API
+        $response = @file_get_contents($flaskApiUrl, false, $context);
+
+        // Step 9: Check if request failed
+        if ($response === false) {
+            $error = array(
+                'status' => 'error',
+                'message' => 'Unable to connect to command API. Ensure Python service is running.'
+            );
+            echo json_encode($error);
+            return;
+        }
+
+        // Step 10: Parse Flask API response
+        $apiResponse = json_decode($response, true);
+
+        // Step 11: Check if JSON parsing succeeded
+        if ($apiResponse === null) {
+            $error = array(
+                'status' => 'error',
+                'message' => 'Invalid response from command API'
+            );
+            echo json_encode($error);
+            return;
+        }
+
+        // Step 12: Return Flask API response to frontend
+        echo json_encode($apiResponse);
     }
 }
